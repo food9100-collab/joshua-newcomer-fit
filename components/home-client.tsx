@@ -1,85 +1,92 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+"use client";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 
-type BookCode = "mat" | "mrk" | "luk" | "jhn" | "act";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { BOOKS, TOTAL_CHAPTERS } from "@/lib/books";
+import type { StatsResponse } from "@/types/api";
 
-const BOOK_CHAPTERS: Record<BookCode, number> = {
-  mat: 28,
-  mrk: 16,
-  luk: 24,
-  jhn: 21,
-  act: 28,
-};
+function HomeClient() {
+  const [stats, setStats] = useState<StatsResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-function isBookCode(v: unknown): v is BookCode {
-  return v === "mat" || v === "mrk" || v === "luk" || v === "jhn" || v === "act";
-}
+  useEffect(() => {
+    let mounted = true;
 
-export async function GET() {
-  try {
-    const url = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!url || !key) {
-      return NextResponse.json(
-        { error: "Missing SUPABASE env vars" },
-        { status: 500 }
-      );
-    }
+    async function loadStats() {
+      try {
+        const response = await fetch("/api/stats", { cache: "no-store" });
+        if (!response.ok) throw new Error("통계 정보를 불러오지 못했습니다.");
 
-    const supabase = createClient(url, key);
-
-    // ✅ chapter_stats에서 book/chapter/count 읽기
-    const { data, error } = await supabase
-      .from("chapter_stats")
-      .select("book, chapter, count");
-
-    if (error) {
-      return NextResponse.json(
-        { error: `stats load failed: ${error.message}` },
-        { status: 500 }
-      );
-    }
-
-    // ✅ 홈이 기대하는 items 형태로 변환 (모든 장을 생성하고, 없는 건 count=0)
-    const items: Array<{ book: BookCode; chapter: number; count: number }> = [];
-
-    for (const bookKey of Object.keys(BOOK_CHAPTERS) as BookCode[]) {
-      const maxCh = BOOK_CHAPTERS[bookKey];
-      for (let ch = 1; ch <= maxCh; ch++) {
-        items.push({ book: bookKey, chapter: ch, count: 0 });
+        const data: StatsResponse = await response.json();
+        if (mounted) setStats(data);
+      } catch (loadError) {
+        if (mounted) setError(loadError instanceof Error ? loadError.message : "오류가 발생했습니다.");
       }
     }
 
-    // data를 map으로 만들어 채우기
-    const byKey = new Map<string, number>();
-    for (const row of data ?? []) {
-      const b = row.book;
-      const c = Number(row.chapter);
-      const cnt = Number(row.count ?? 0);
-      if (isBookCode(b) && Number.isInteger(c)) {
-        byKey.set(`${b}:${c}`, cnt);
-      }
+    void loadStats();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const completed = stats?.completedChapters ?? 0;
+  const total = stats?.totalChapters ?? TOTAL_CHAPTERS;
+  const progressPercent = total > 0 ? Math.round((completed / total) * 100) : 0;
+
+  const completedByBook = useMemo(() => {
+    const table = new Map<string, number>();
+    for (const item of stats?.items ?? []) {
+      if (item.count > 0) table.set(item.book, (table.get(item.book) ?? 0) + 1);
     }
+    return table;
+  }, [stats]);
 
-    for (const item of items) {
-      item.count = byKey.get(`${item.book}:${item.chapter}`) ?? 0;
-    }
+  return (
+    <main className="space-y-6">
+      <section className="animate-fade-in-up rounded-2xl border border-border/70 bg-white/85 p-6 shadow-sm">
+        <p className="text-sm font-medium text-primary">Relay Bible Reading</p>
+        <h1 className="mt-2 text-3xl font-bold text-balance sm:text-4xl">릴레이 성경통독</h1>
+        <p className="mt-3 text-sm text-muted-foreground sm:text-base">
+          마태·마가·누가·요한·사도행전 총 117장을 함께 완주합니다.
+        </p>
 
-    const completedChapters = items.reduce((acc, it) => acc + (it.count > 0 ? 1 : 0), 0);
-    const totalChapters = items.length;
+        <div className="mt-6 space-y-2">
+          <div className="flex items-center justify-between text-sm font-medium">
+            <span>전체 진행률</span>
+            <span>
+              {completed}/{total} ({progressPercent}%)
+            </span>
+          </div>
+          <div className="h-2.5 overflow-hidden rounded-full bg-secondary">
+            <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progressPercent}%` }} />
+          </div>
+        </div>
 
-    return NextResponse.json({
-      completedChapters,
-      totalChapters,
-      items,
-    });
-  } catch (e: any) {
-    return NextResponse.json(
-      { error: e?.message ?? "unknown" },
-      { status: 500 }
-    );
-  }
+        {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
+      </section>
+
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {BOOKS.map((book) => (
+          <Link key={book.slug} href={`/book/${book.slug}`} className="group">
+            <Card className="h-full transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:shadow-md">
+              <CardHeader>
+                <CardTitle>{book.nameKo}</CardTitle>
+                <CardDescription>{book.nameEn}</CardDescription>
+              </CardHeader>
+              <CardContent className="text-sm text-muted-foreground">
+                <p>
+                  완료 장수: {completedByBook.get(book.slug) ?? 0} / {book.chapters}
+                </p>
+              </CardContent>
+            </Card>
+          </Link>
+        ))}
+      </section>
+    </main>
+  );
 }
+
+export default HomeClient;
