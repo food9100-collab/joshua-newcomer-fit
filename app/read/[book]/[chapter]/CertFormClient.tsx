@@ -1,9 +1,29 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
 
 type BookCode = "mat" | "mrk" | "luk" | "jhn" | "act";
+
+const BOOK_CHAPTERS: Record<BookCode, number> = {
+  mat: 28,
+  mrk: 16,
+  luk: 24,
+  jhn: 21,
+  act: 28,
+};
+
+const BOOK_ORDER: BookCode[] = ["mat", "mrk", "luk", "jhn", "act"];
+
+function getNext(book: BookCode, chapter: number): { book: BookCode; chapter: number } | null {
+  const max = BOOK_CHAPTERS[book];
+  if (chapter < max) return { book, chapter: chapter + 1 };
+
+  const idx = BOOK_ORDER.indexOf(book);
+  const nextBook = BOOK_ORDER[idx + 1];
+  if (!nextBook) return null;
+  return { book: nextBook, chapter: 1 };
+}
 
 export default function CertFormClient({
   book,
@@ -12,9 +32,6 @@ export default function CertFormClient({
   book: BookCode;
   chapter: number;
 }) {
-  const router = useRouter();
-
-  // ✅ 초기에는 에러가 절대 뜨면 안 됨
   const [error, setError] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -24,19 +41,15 @@ export default function CertFormClient({
   const [orderName, setOrderName] = useState("");
   const [personName, setPersonName] = useState("");
 
+  const next = useMemo(() => getNext(book, chapter), [book, chapter]);
+
   async function onSubmit() {
-    // ✅ 제출할 때만 에러/성공 메시지 갱신
     setError(null);
     setOkMsg(null);
 
-    if (!confessed) {
-      setError("체크박스를 확인해 주세요.");
-      return;
-    }
-    if (!groupName.trim() || !orderName.trim() || !personName.trim()) {
-      setError("다락방 / 소속순 / 이름을 모두 입력해 주세요.");
-      return;
-    }
+    if (!confessed) return setError("체크박스를 확인해 주세요.");
+    if (!groupName.trim() || !orderName.trim() || !personName.trim())
+      return setError("다락방 / 소속순 / 이름을 모두 입력해 주세요.");
 
     try {
       setLoading(true);
@@ -61,11 +74,8 @@ export default function CertFormClient({
         return;
       }
 
-      setOkMsg("저장 완료! 홈으로 이동합니다…");
-
-      // ✅ 홈으로 이동하면서 최신 데이터 반영
-      router.push("/");
-      router.refresh();
+      setOkMsg("저장 완료!");
+      // 자동 이동은 하지 않음 (버튼으로만 이동)
     } catch (e: any) {
       setError(e?.message || "네트워크 오류가 발생했어요.");
     } finally {
@@ -94,7 +104,6 @@ export default function CertFormClient({
             value={groupName}
             onChange={(e) => setGroupName(e.target.value)}
             className="w-full rounded-xl border px-4 py-3"
-            placeholder=""
             autoComplete="off"
           />
         </div>
@@ -105,7 +114,6 @@ export default function CertFormClient({
             value={orderName}
             onChange={(e) => setOrderName(e.target.value)}
             className="w-full rounded-xl border px-4 py-3"
-            placeholder=""
             autoComplete="off"
           />
         </div>
@@ -116,13 +124,12 @@ export default function CertFormClient({
             value={personName}
             onChange={(e) => setPersonName(e.target.value)}
             className="w-full rounded-xl border px-4 py-3"
-            placeholder=""
             autoComplete="off"
           />
         </div>
       </div>
 
-      <div className="mt-6">
+      <div className="mt-6 flex flex-wrap items-center gap-3">
         <button
           onClick={onSubmit}
           disabled={loading}
@@ -130,16 +137,30 @@ export default function CertFormClient({
         >
           {loading ? "저장 중..." : "인증 제출"}
         </button>
+
+        {/* ✅ 저장 성공 후에만 다음 장 버튼 보여주기 */}
+        {okMsg && next ? (
+          <Link
+            href={`/read/${next.book}/${next.chapter}`}
+            className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50"
+          >
+            다음 장 →
+          </Link>
+        ) : null}
+
+        {/* ✅ 마지막 장이면 홈으로만 */}
+        {okMsg && !next ? (
+          <Link
+            href="/"
+            className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50"
+          >
+            홈으로 →
+          </Link>
+        ) : null}
       </div>
 
-      {/* ✅ 에러는 제출 후에만 뜸 */}
-      {error ? (
-        <div className="mt-4 text-lg font-semibold text-red-600">{error}</div>
-      ) : null}
-
-      {okMsg ? (
-        <div className="mt-4 text-lg font-semibold text-green-700">{okMsg}</div>
-      ) : null}
+      {error ? <div className="mt-4 text-lg font-semibold text-red-600">{error}</div> : null}
+      {okMsg ? <div className="mt-4 text-lg font-semibold text-green-700">{okMsg}</div> : null}
     </section>
   );
 }
