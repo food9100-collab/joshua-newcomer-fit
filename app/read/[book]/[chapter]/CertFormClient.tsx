@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type BookCode = "mat" | "mrk" | "luk" | "jhn" | "act";
 
@@ -24,12 +24,16 @@ function getNext(book: BookCode, chapter: number): { book: BookCode; chapter: nu
   return { book: nextBook, chapter: 1 };
 }
 
-const LS_KEY = "relay_reader_profile_v1"; // 로컬 저장 키
+const LS_KEY = "relay_reader_profile_v1";
 
 export default function CertFormClient({ book, chapter }: { book: BookCode; chapter: number }) {
   const [error, setError] = useState<string | null>(null);
-  const [ok, setOk] = useState(false); // ✅ 저장 성공 여부(버튼 표시용)
+  const [okMsg, setOkMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // ✅ “현재 입력된 사람 기준”으로만 이미 인증됨 표시
+  const [hasReadForThisPerson, setHasReadForThisPerson] = useState(false);
+  const [checking, setChecking] = useState(false);
 
   const [confessed, setConfessed] = useState(false);
   const [groupName, setGroupName] = useState("");
@@ -38,7 +42,7 @@ export default function CertFormClient({ book, chapter }: { book: BookCode; chap
 
   const next = useMemo(() => getNext(book, chapter), [book, chapter]);
 
-  // ✅ 페이지 들어올 때 로컬 저장된 프로필(다락방/소속순/이름) 자동 채움
+  // 1) 입력값 로컬 저장/복원 (페이지 이동해도 유지)
   useEffect(() => {
     try {
       const raw = localStorage.getItem(LS_KEY);
@@ -52,25 +56,63 @@ export default function CertFormClient({ book, chapter }: { book: BookCode; chap
     }
   }, []);
 
-  // ✅ 입력값 바뀌면 로컬에 저장
   useEffect(() => {
     try {
-      localStorage.setItem(
-        LS_KEY,
-        JSON.stringify({
-          groupName,
-          orderName,
-          personName,
-        })
-      );
+      localStorage.setItem(LS_KEY, JSON.stringify({ groupName, orderName, personName }));
     } catch {
       // ignore
     }
   }, [groupName, orderName, personName]);
 
+  // 2) 입력/장 변경 시 “이미 인증됨인지” 확인 (현재 입력된 사람 기준)
+  const reqIdRef = useRef(0);
+
+  useEffect(() => {
+    const g = groupName.trim();
+    const o = orderName.trim();
+    const p = personName.trim();
+
+    // 입력이 비어있으면 false로
+    if (!g || !o || !p) {
+      setHasReadForThisPerson(false);
+      return;
+    }
+
+    const myReqId = ++reqIdRef.current;
+
+    const timer = setTimeout(async () => {
+      try {
+        setChecking(true);
+        const res = await fetch("/api/has-read", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            book,
+            chapter,
+            group_name: g,
+            order_name: o,
+            person_name: p,
+          }),
+        });
+
+        const data = await res.json().catch(() => ({} as any));
+        if (reqIdRef.current !== myReqId) return; // 최신 요청만 반영
+
+        setHasReadForThisPerson(Boolean(data?.has));
+      } catch {
+        // 조회 실패해도 기능은 계속 사용 가능해야 하므로 조용히 false 처리
+        if (reqIdRef.current === myReqId) setHasReadForThisPerson(false);
+      } finally {
+        if (reqIdRef.current === myReqId) setChecking(false);
+      }
+    }, 250); // 입력 중 과도 요청 방지(디바운스)
+
+    return () => clearTimeout(timer);
+  }, [book, chapter, groupName, orderName, personName]);
+
   async function onSubmit() {
     setError(null);
-    setOk(false);
+    setOkMsg(null);
 
     if (!confessed) return setError("체크박스를 확인해 주세요.");
     if (!groupName.trim() || !orderName.trim() || !personName.trim())
@@ -93,13 +135,14 @@ export default function CertFormClient({ book, chapter }: { book: BookCode; chap
       });
 
       const data = await res.json().catch(() => ({} as any));
-
       if (!res.ok || !data?.ok) {
         setError(data?.message || "저장에 실패했어요.");
         return;
       }
 
-      setOk(true); // ✅ 저장 성공 → 다음장 버튼 유지(페이지 안 떠나면)
+      setOkMsg("저장 완료!");
+      // ✅ 저장 후에는 “현재 입력된 사람” 기준으로 이미 인증됨 true로 갱신
+      setHasReadForThisPerson(true);
     } catch (e: any) {
       setError(e?.message || "네트워크 오류가 발생했어요.");
     } finally {
@@ -153,7 +196,19 @@ export default function CertFormClient({ book, chapter }: { book: BookCode; chap
         </div>
       </div>
 
+      {/* ✅ 상태 배지: 현재 입력된 사람 기준 */}
+      <div className="mt-4 text-sm">
+        {checking ? (
+          <span className="text-gray-500">인증 여부 확인 중…</span>
+        ) : hasReadForThisPerson ? (
+          <span className="font-semibold text-green-700">이미 인증됨 (이 사람 기준)</span>
+        ) : (
+          <span className="text-gray-600">미인증</span>
+        )}
+      </div>
+
       <div className="mt-6 flex flex-wrap items-center gap-3">
+        {/* ✅ 이미 인증됨이어도 제출 버튼은 그대로 유지 (다른 사람/재시도 가능) */}
         <button
           onClick={onSubmit}
           disabled={loading}
@@ -162,8 +217,8 @@ export default function CertFormClient({ book, chapter }: { book: BookCode; chap
           {loading ? "저장 중..." : "인증 제출"}
         </button>
 
-        {/* ✅ 저장 성공 후 버튼 */}
-        {ok && next ? (
+        {/* ✅ 저장 성공 후(or 이미 인증됨이면) 다음 장 버튼 표시 */}
+        {(okMsg || hasReadForThisPerson) && next ? (
           <Link
             href={`/read/${next.book}/${next.chapter}`}
             className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50"
@@ -172,7 +227,7 @@ export default function CertFormClient({ book, chapter }: { book: BookCode; chap
           </Link>
         ) : null}
 
-        {ok && !next ? (
+        {(okMsg || hasReadForThisPerson) && !next ? (
           <Link href="/" className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50">
             홈으로 →
           </Link>
@@ -180,7 +235,7 @@ export default function CertFormClient({ book, chapter }: { book: BookCode; chap
       </div>
 
       {error ? <div className="mt-4 text-lg font-semibold text-red-600">{error}</div> : null}
-      {ok ? <div className="mt-4 text-lg font-semibold text-green-700">저장 완료!</div> : null}
+      {okMsg ? <div className="mt-4 text-lg font-semibold text-green-700">{okMsg}</div> : null}
     </section>
   );
 }
