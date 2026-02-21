@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 type BookCode = "mat" | "mrk" | "luk" | "jhn" | "act";
@@ -11,6 +12,8 @@ export default function CertFormClient({
   book: BookCode;
   chapter: number;
 }) {
+  const router = useRouter();
+
   // ✅ 초기에는 에러가 절대 뜨면 안 됨
   const [error, setError] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
@@ -58,12 +61,11 @@ export default function CertFormClient({
         return;
       }
 
-      setOkMsg("저장 완료!");
-      // 원하면 입력 유지/초기화 선택 가능:
-      // setConfessed(false);
-      // setGroupName("");
-      // setOrderName("");
-      // setPersonName("");
+      setOkMsg("저장 완료! 홈으로 이동합니다…");
+
+      // ✅ 홈으로 이동하면서 최신 데이터 반영
+      router.push("/");
+      router.refresh();
     } catch (e: any) {
       setError(e?.message || "네트워크 오류가 발생했어요.");
     } finally {
@@ -93,6 +95,7 @@ export default function CertFormClient({
             onChange={(e) => setGroupName(e.target.value)}
             className="w-full rounded-xl border px-4 py-3"
             placeholder=""
+            autoComplete="off"
           />
         </div>
 
@@ -103,6 +106,7 @@ export default function CertFormClient({
             onChange={(e) => setOrderName(e.target.value)}
             className="w-full rounded-xl border px-4 py-3"
             placeholder=""
+            autoComplete="off"
           />
         </div>
 
@@ -113,6 +117,7 @@ export default function CertFormClient({
             onChange={(e) => setPersonName(e.target.value)}
             className="w-full rounded-xl border px-4 py-3"
             placeholder=""
+            autoComplete="off"
           />
         </div>
       </div>
@@ -127,7 +132,7 @@ export default function CertFormClient({
         </button>
       </div>
 
-      {/* ✅ 에러는 제출 후에만 뜸 (초기 렌더에서 절대 뜨지 않음) */}
+      {/* ✅ 에러는 제출 후에만 뜸 */}
       {error ? (
         <div className="mt-4 text-lg font-semibold text-red-600">{error}</div>
       ) : null}
