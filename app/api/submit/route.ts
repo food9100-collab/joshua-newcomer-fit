@@ -41,7 +41,6 @@ export async function POST(req: Request) {
     if (!Number.isInteger(chapter) || chapter < 1 || chapter > maxCh) {
       return bad("장 번호가 올바르지 않아요.", 400);
     }
-
     if (!group_name || !order_name || !person_name) {
       return bad("다락방/소속순/이름을 모두 입력해 주세요.", 400);
     }
@@ -52,49 +51,19 @@ export async function POST(req: Request) {
 
     const supabase = createClient(url, key);
 
-    // ✅ 중복이어도 실패하지 않게 upsert + onConflict 정확히 지정
-    const { data: saved, error: saveError } = await supabase
+    // ✅ 중복이어도 OK (같은 사람/같은 장은 1번만)
+    const { error } = await supabase
       .from("readings")
       .upsert(
         { book, chapter, group_name, order_name, person_name },
         { onConflict: "book,chapter,group_name,order_name,person_name" }
-      )
-      .select("id")
-      .maybeSingle();
+      );
 
-    if (saveError) {
-      return bad(`저장 실패: ${saveError.message}`, 500, {
-        code: saveError.code,
-        details: saveError.details,
-      });
+    if (error) {
+      return bad(`저장 실패: ${error.message}`, 500, { code: error.code, details: error.details });
     }
 
-    // ✅ 통계는 readings를 기준으로 재계산해서 chapter_stats에 반영
-    const { count, error: countError } = await supabase
-      .from("readings")
-      .select("*", { count: "exact", head: true })
-      .eq("book", book)
-      .eq("chapter", chapter);
-
-    if (countError) {
-      return bad(`통계 계산 실패: ${countError.message}`, 500, {
-        code: countError.code,
-        details: countError.details,
-      });
-    }
-
-    const { error: statsError } = await supabase
-      .from("chapter_stats")
-      .upsert({ book, chapter, count: count ?? 0 }, { onConflict: "book,chapter" });
-
-    if (statsError) {
-      return bad(`통계 저장 실패: ${statsError.message}`, 500, {
-        code: statsError.code,
-        details: statsError.details,
-      });
-    }
-
-    return NextResponse.json({ ok: true, id: saved?.id ?? null, count: count ?? 0 });
+    return NextResponse.json({ ok: true });
   } catch (e: any) {
     return bad(`서버 오류: ${e?.message ?? "unknown"}`, 500);
   }

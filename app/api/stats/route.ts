@@ -27,16 +27,13 @@ export async function GET() {
 
     const supabase = createClient(url, key);
 
-    // ✅ chapter_stats에서 현재 저장된 집계 가져오기
-    const { data, error } = await supabase
-      .from("chapter_stats")
-      .select("book, chapter, count");
-
+    // ✅ 핵심: chapter_stats가 아니라 readings를 읽어서 "항상" 최신 집계
+    const { data: rows, error } = await supabase.from("readings").select("book, chapter");
     if (error) {
-      return NextResponse.json({ error: `stats load failed: ${error.message}` }, { status: 500 });
+      return NextResponse.json({ error: `readings load failed: ${error.message}` }, { status: 500 });
     }
 
-    // ✅ 117장 전체 items 생성 (없는 건 count=0)
+    // 117장 전체 items 생성 (없는 건 count=0)
     const items: Array<{ book: BookSlug; chapter: number; count: number }> = [];
     for (const book of Object.keys(BOOK_CHAPTERS) as BookSlug[]) {
       for (let ch = 1; ch <= BOOK_CHAPTERS[book]; ch++) {
@@ -44,31 +41,25 @@ export async function GET() {
       }
     }
 
-    // ✅ DB 결과를 맵으로 만든 뒤 items에 반영
+    // readings를 key별로 카운트
     const byKey = new Map<string, number>();
-    for (const row of data ?? []) {
-      const b = row.book;
-      const c = Number(row.chapter);
-      const cnt = Number(row.count ?? 0);
-
-      if (isBookSlug(b) && Number.isInteger(c)) {
-        byKey.set(`${b}:${c}`, cnt);
-      }
+    for (const r of rows ?? []) {
+      const b = r.book;
+      const c = Number(r.chapter);
+      if (!isBookSlug(b) || !Number.isInteger(c)) continue;
+      const k = `${b}:${c}`;
+      byKey.set(k, (byKey.get(k) ?? 0) + 1);
     }
 
-    for (const item of items) {
-      item.count = byKey.get(`${item.book}:${item.chapter}`) ?? 0;
+    // items에 반영
+    for (const it of items) {
+      it.count = byKey.get(`${it.book}:${it.chapter}`) ?? 0;
     }
 
     const completedChapters = items.reduce((acc, it) => acc + (it.count > 0 ? 1 : 0), 0);
     const totalChapters = items.length;
 
-    // ✅ HomeClient가 기대하는 최종 응답 형태
-    return NextResponse.json({
-      items,
-      completedChapters,
-      totalChapters,
-    });
+    return NextResponse.json({ items, completedChapters, totalChapters });
   } catch (e: any) {
     return NextResponse.json({ error: e?.message ?? "unknown" }, { status: 500 });
   }
