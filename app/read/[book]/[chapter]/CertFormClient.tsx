@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type BookCode = "mat" | "mrk" | "luk" | "jhn" | "act";
 
@@ -18,22 +18,17 @@ const BOOK_ORDER: BookCode[] = ["mat", "mrk", "luk", "jhn", "act"];
 function getNext(book: BookCode, chapter: number): { book: BookCode; chapter: number } | null {
   const max = BOOK_CHAPTERS[book];
   if (chapter < max) return { book, chapter: chapter + 1 };
-
   const idx = BOOK_ORDER.indexOf(book);
   const nextBook = BOOK_ORDER[idx + 1];
   if (!nextBook) return null;
   return { book: nextBook, chapter: 1 };
 }
 
-export default function CertFormClient({
-  book,
-  chapter,
-}: {
-  book: BookCode;
-  chapter: number;
-}) {
+const LS_KEY = "relay_reader_profile_v1"; // 로컬 저장 키
+
+export default function CertFormClient({ book, chapter }: { book: BookCode; chapter: number }) {
   const [error, setError] = useState<string | null>(null);
-  const [okMsg, setOkMsg] = useState<string | null>(null);
+  const [ok, setOk] = useState(false); // ✅ 저장 성공 여부(버튼 표시용)
   const [loading, setLoading] = useState(false);
 
   const [confessed, setConfessed] = useState(false);
@@ -43,9 +38,39 @@ export default function CertFormClient({
 
   const next = useMemo(() => getNext(book, chapter), [book, chapter]);
 
+  // ✅ 페이지 들어올 때 로컬 저장된 프로필(다락방/소속순/이름) 자동 채움
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(LS_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (typeof saved?.groupName === "string") setGroupName(saved.groupName);
+      if (typeof saved?.orderName === "string") setOrderName(saved.orderName);
+      if (typeof saved?.personName === "string") setPersonName(saved.personName);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // ✅ 입력값 바뀌면 로컬에 저장
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        LS_KEY,
+        JSON.stringify({
+          groupName,
+          orderName,
+          personName,
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, [groupName, orderName, personName]);
+
   async function onSubmit() {
     setError(null);
-    setOkMsg(null);
+    setOk(false);
 
     if (!confessed) return setError("체크박스를 확인해 주세요.");
     if (!groupName.trim() || !orderName.trim() || !personName.trim())
@@ -74,8 +99,7 @@ export default function CertFormClient({
         return;
       }
 
-      setOkMsg("저장 완료!");
-      // 자동 이동은 하지 않음 (버튼으로만 이동)
+      setOk(true); // ✅ 저장 성공 → 다음장 버튼 유지(페이지 안 떠나면)
     } catch (e: any) {
       setError(e?.message || "네트워크 오류가 발생했어요.");
     } finally {
@@ -138,8 +162,8 @@ export default function CertFormClient({
           {loading ? "저장 중..." : "인증 제출"}
         </button>
 
-        {/* ✅ 저장 성공 후에만 다음 장 버튼 보여주기 */}
-        {okMsg && next ? (
+        {/* ✅ 저장 성공 후 버튼 */}
+        {ok && next ? (
           <Link
             href={`/read/${next.book}/${next.chapter}`}
             className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50"
@@ -148,19 +172,15 @@ export default function CertFormClient({
           </Link>
         ) : null}
 
-        {/* ✅ 마지막 장이면 홈으로만 */}
-        {okMsg && !next ? (
-          <Link
-            href="/"
-            className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50"
-          >
+        {ok && !next ? (
+          <Link href="/" className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50">
             홈으로 →
           </Link>
         ) : null}
       </div>
 
       {error ? <div className="mt-4 text-lg font-semibold text-red-600">{error}</div> : null}
-      {okMsg ? <div className="mt-4 text-lg font-semibold text-green-700">{okMsg}</div> : null}
+      {ok ? <div className="mt-4 text-lg font-semibold text-green-700">저장 완료!</div> : null}
     </section>
   );
 }
