@@ -1,40 +1,73 @@
 import { NextResponse } from "next/server";
-
-import { getSupabaseAdminClient } from "@/lib/supabase-server";
-import { validateReadingPayload } from "@/lib/validation";
+import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
-export async function POST(request: Request) {
+type BookCode = "mat" | "mrk" | "luk" | "jhn" | "act";
+
+const BOOK_CHAPTERS: Record<BookCode, number> = {
+  mat: 28,
+  mrk: 16,
+  luk: 24,
+  jhn: 21,
+  act: 28,
+};
+
+function isBookCode(v: unknown): v is BookCode {
+  return v === "mat" || v === "mrk" || v === "luk" || v === "jhn" || v === "act";
+}
+
+function bad(message: string, status = 400, extra?: any) {
+  return NextResponse.json({ ok: false, message, extra }, { status });
+}
+
+export async function POST(req: Request) {
   try {
-    const payload = (await request.json().catch(() => null)) as unknown;
-    const parsed = validateReadingPayload(payload);
+    const body = await req.json();
 
-    if (!parsed.ok) {
-      return NextResponse.json({ error: parsed.error }, { status: 400 });
+    const book = body?.book;
+    const chapter = Number(body?.chapter);
+
+    const group_name = String(body?.group_name ?? "").trim();
+    const order_name = String(body?.order_name ?? "").trim();
+    const person_name = String(body?.person_name ?? "").trim();
+    const confessed = Boolean(body?.confessed);
+
+    if (!confessed) return bad("체크박스를 확인해 주세요.", 400);
+    if (!isBookCode(book)) return bad("책 코드가 올바르지 않아요.", 400);
+
+    const maxCh = BOOK_CHAPTERS[book];
+    if (!Number.isInteger(chapter) || chapter < 1 || chapter > maxCh) {
+      return bad("장 번호가 올바르지 않아요.", 400);
+    }
+    if (!group_name || !order_name || !person_name) {
+      return bad("다락방/소속순/이름을 모두 입력해 주세요.", 400);
     }
 
-    const supabase = getSupabaseAdminClient();
-
-    const { error } = await supabase.from("readings").insert({
-      book: parsed.data.book,
-      chapter: parsed.data.chapter,
-      group_name: parsed.data.groupName,
-      order_name: parsed.data.orderName,
-      person_name: parsed.data.personName
-    });
-
-    if (error) {
-      return NextResponse.json({ error: "인증 저장 중 DB 오류가 발생했습니다." }, { status: 500 });
+    const url = process.env.SUPABASE_URL;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    if (!url || !key) {
+      return bad("서버 환경변수(SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY)가 없습니다.", 500);
     }
 
-    return NextResponse.json({ ok: true });
-  } catch (routeError) {
-    return NextResponse.json(
-      {
-        error: routeError instanceof Error ? routeError.message : "알 수 없는 오류가 발생했습니다."
-      },
-      { status: 500 }
-    );
+    const supabase = createClient(url, key);
+
+const { data, error } = await supabase
+  .from("readings")
+  .upsert(
+    { book, chapter, group_name, order_name, person_name },
+    { onConflict: "book,chapter,group_name,order_name,person_name" }
+  )
+  .select("id")
+.single();
+
+if (error) {
+  return bad(`저장 실패: ${error.message}`, 500, { code: error.code, details: error.details });
+}
+
+    return NextResponse.json({ ok: true, id: data?.id ?? null });
+  } catch (e: any) {
+    return bad(`서버 오류: ${e?.message ?? "unknown"}`, 500);
   }
 }
