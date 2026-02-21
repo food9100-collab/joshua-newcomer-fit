@@ -60,12 +60,39 @@ const { data, error } = await supabase
     { onConflict: "book,chapter,group_name,order_name,person_name" }
   )
   .select("id")
-.single();
+  .single();
 
 if (error) {
   return bad(`저장 실패: ${error.message}`, 500, { code: error.code, details: error.details });
 }
 
+// ✅ chapter_stats 갱신: book+chapter의 읽은 사람 수를 다시 계산해서 count에 반영
+const { count, error: countError } = await supabase
+  .from("readings")
+  .select("*", { count: "exact", head: true })
+  .eq("book", book)
+  .eq("chapter", chapter);
+
+if (countError) {
+  return bad(`통계 계산 실패: ${countError.message}`, 500, {
+    code: countError.code,
+    details: countError.details,
+  });
+}
+
+const { error: statsError } = await supabase
+  .from("chapter_stats")
+  .upsert({ book, chapter, count: count ?? 0 }, { onConflict: "book,chapter" });
+
+if (statsError) {
+  return bad(`통계 저장 실패: ${statsError.message}`, 500, {
+    code: statsError.code,
+    details: statsError.details,
+  });
+}
+
+// 여기서 ok return
+return NextResponse.json({ ok: true, id: data?.id ?? null, count: count ?? 0 });
     return NextResponse.json({ ok: true, id: data?.id ?? null });
   } catch (e: any) {
     return bad(`서버 오류: ${e?.message ?? "unknown"}`, 500);
