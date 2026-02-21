@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { BOOKS, TOTAL_CHAPTERS } from "@/lib/books";
 import type { StatsResponse } from "@/types/api";
 
-function HomeClient() {
+export function HomeClient() {
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -16,17 +16,29 @@ function HomeClient() {
 
     async function loadStats() {
       try {
-        const response = await fetch("/api/stats", { cache: "no-store" });
-        if (!response.ok) throw new Error("통계 정보를 불러오지 못했습니다.");
+        setError(null);
+
+        // ✅ 캐시 완전 차단(쿼리스트링 + no-store)
+        const response = await fetch(`/api/stats?t=${Date.now()}`, { cache: "no-store" });
+
+        if (!response.ok) {
+          throw new Error(`통계 정보를 불러오지 못했습니다. (HTTP ${response.status})`);
+        }
 
         const data: StatsResponse = await response.json();
-        if (mounted) setStats(data);
+        if (mounted) {
+          setStats(data);
+        }
       } catch (loadError) {
-        if (mounted) setError(loadError instanceof Error ? loadError.message : "오류가 발생했습니다.");
+        if (mounted) {
+          setError(loadError instanceof Error ? loadError.message : "오류가 발생했습니다.");
+          setStats(null);
+        }
       }
     }
 
     void loadStats();
+
     return () => {
       mounted = false;
     };
@@ -38,9 +50,13 @@ function HomeClient() {
 
   const completedByBook = useMemo(() => {
     const table = new Map<string, number>();
+
     for (const item of stats?.items ?? []) {
-      if (item.count > 0) table.set(item.book, (table.get(item.book) ?? 0) + 1);
+      if (item.count > 0) {
+        table.set(item.book, (table.get(item.book) ?? 0) + 1);
+      }
     }
+
     return table;
   }, [stats]);
 
@@ -61,11 +77,21 @@ function HomeClient() {
             </span>
           </div>
           <div className="h-2.5 overflow-hidden rounded-full bg-secondary">
-            <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progressPercent}%` }} />
+            <div
+              className="h-full rounded-full bg-primary transition-all duration-500"
+              style={{ width: `${progressPercent}%` }}
+            />
           </div>
         </div>
 
         {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
+
+        {/* ✅ 디버그: stats 원문 표시 (오늘 밤만 보고 내일 지워도 됨) */}
+        {stats ? (
+          <pre className="mt-3 max-h-64 overflow-auto rounded-md bg-gray-50 p-3 text-xs">
+            {JSON.stringify(stats, null, 2)}
+          </pre>
+        ) : null}
       </section>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -88,5 +114,3 @@ function HomeClient() {
     </main>
   );
 }
-
-export default HomeClient;
