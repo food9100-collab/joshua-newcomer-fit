@@ -1,91 +1,73 @@
-import { NextRequest, NextResponse } from "next/server";
-
-import { BOOKS, getAllChapters, isBookSlug, type BookSlug } from "@/lib/books";
-import { getSupabaseAdminClient } from "@/lib/supabase-server";
+import { NextResponse } from "next/server";
+import { createClient } from "@supabase/supabase-js";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type ChapterStatRow = {
-  book: BookSlug;
-  chapter: number;
-  count: number;
-};
+type BookCode = "mat" | "mrk" | "luk" | "jhn" | "act";
 
-function buildAllItems(rows: ChapterStatRow[]): ChapterStatRow[] {
-  const countMap = new Map<string, number>();
+const BOOKS: { code: BookCode; chapters: number }[] = [
+  { code: "mat", chapters: 28 },
+  { code: "mrk", chapters: 16 },
+  { code: "luk", chapters: 24 },
+  { code: "jhn", chapters: 21 },
+  { code: "act", chapters: 28 },
+];
 
-  for (const row of rows) {
-    countMap.set(`${row.book}:${row.chapter}`, row.count);
+function parseBookCode(v: string | null): BookCode | undefined {
+  if (!v) return undefined;
+  return ["mat", "mrk", "luk", "jhn", "act"].includes(v)
+    ? (v as BookCode)
+    : undefined;
+}
+
+function buildAllItems() {
+  const items: { book: BookCode; chapter: number }[] = [];
+  for (const book of BOOKS) {
+    for (let i = 1; i <= book.chapters; i++) {
+      items.push({ book: book.code, chapter: i });
+    }
   }
+  return items;
+}
 
-  return BOOKS.flatMap((book) =>
-    getAllChapters(book.slug).map((chapter) => ({
-      book: book.slug,
-      chapter,
-      count: countMap.get(`${book.slug}:${chapter}`) ?? 0
-    }))
+function buildBookItems(book: BookCode) {
+  const found = BOOKS.find((b) => b.code === book);
+  if (!found) return [];
+  const items: { book: BookCode; chapter: number }[] = [];
+  for (let i = 1; i <= found.chapters; i++) {
+    items.push({ book: book, chapter: i });
+  }
+  return items;
+}
+
+export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url);
+  const searchBook = parseBookCode(searchParams.get("book"));
+
+  const supabase = createClient(
+    process.env.SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
   );
-}
 
-function buildBookItems(book: BookSlug, rows: ChapterStatRow[]): ChapterStatRow[] {
-  const countMap = new Map<number, number>();
+  const items = searchBook ? buildBookItems(searchBook) : buildAllItems();
 
-  for (const row of rows) {
-    countMap.set(row.chapter, row.count);
-  }
+  const { data } = await supabase
+    .from("chapter_stats")
+    .select("book, chapter, count");
 
-  return getAllChapters(book).map((chapter) => ({
-    book,
-    chapter,
-    count: countMap.get(chapter) ?? 0
-  }));
-}
+  const completedSet = new Set(
+    (data || [])
+      .filter((row) => row.count > 0)
+      .map((row) => `${row.book}-${row.chapter}`)
+  );
 
-export async function GET(request: NextRequest) {
-  try {
-    const searchBook = request.nextUrl.searchParams.get("book");
-    const supabase = getSupabaseAdminClient();
+  const completedChapters = items.filter((item) =>
+    completedSet.has(`${item.book}-${item.chapter}`)
+  );
 
-    let query = supabase.from("chapter_stats").select("book,chapter,count");
-
-    if (searchBook) {
-      if (!isBookSlug(searchBook)) {
-        return NextResponse.json({ error: "유효하지 않은 book 쿼리입니다." }, { status: 400 });
-      }
-
-      query = query.eq("book", searchBook);
-    }
-
-    const { data, error } = await query;
-
-    if (error) {
-      return NextResponse.json({ error: "통계 조회 중 DB 오류가 발생했습니다." }, { status: 500 });
-    }
-
-    const rawRows = (data ?? []) as Array<{ book: string; chapter: number; count: number }>;
-    const rows: ChapterStatRow[] = rawRows
-      .filter((item): item is { book: BookSlug; chapter: number; count: number } => isBookSlug(item.book))
-      .map((item) => ({
-        book: item.book,
-        chapter: item.chapter,
-        count: Number.isFinite(item.count) ? item.count : 0
-      }));
-
-    const items = searchBook ? buildBookItems(searchBook, rows) : buildAllItems(rows);
-    const completedChapters = items.filter((item) => item.count > 0).length;
-
-    return NextResponse.json({
-      items,
-      completedChapters,
-      totalChapters: items.length
-    });
-  } catch (routeError) {
-    return NextResponse.json(
-      {
-        error: routeError instanceof Error ? routeError.message : "알 수 없는 오류가 발생했습니다."
-      },
-      { status: 500 }
-    );
-  }
+  return NextResponse.json({
+    total: items.length,
+    completed: completedChapters.length,
+  });
 }
