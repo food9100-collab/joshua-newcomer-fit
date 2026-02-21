@@ -87,11 +87,7 @@ export function HomeClient() {
         {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
 
         {/* ✅ 디버그: stats 원문 표시 (오늘 밤만 보고 내일 지워도 됨) */}
-        {stats ? (
-          <pre className="mt-3 max-h-64 overflow-auto rounded-md bg-gray-50 p-3 text-xs">
-            {JSON.stringify(stats, null, 2)}
-          </pre>
-        ) : null}
+        
       </section>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
