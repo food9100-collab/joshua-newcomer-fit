@@ -2,46 +2,47 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { BOOKS, TOTAL_CHAPTERS } from "@/lib/books";
 import type { StatsResponse } from "@/types/api";
 
 export function HomeClient() {
+  const pathname = usePathname();
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let mounted = true;
-
-    async function loadStats() {
-      try {
-        setError(null);
-
-        // ✅ 캐시 완전 차단(쿼리스트링 + no-store)
-        const response = await fetch(`/api/stats?t=${Date.now()}`, { cache: "no-store" });
-
-        if (!response.ok) {
-          throw new Error(`통계 정보를 불러오지 못했습니다. (HTTP ${response.status})`);
-        }
-
-        const data: StatsResponse = await response.json();
-        if (mounted) {
-          setStats(data);
-        }
-      } catch (loadError) {
-        if (mounted) {
-          setError(loadError instanceof Error ? loadError.message : "오류가 발생했습니다.");
-          setStats(null);
-        }
-      }
+  async function loadStats() {
+    try {
+      setError(null);
+      const response = await fetch(`/api/stats?t=${Date.now()}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`통계 정보를 불러오지 못했습니다. (HTTP ${response.status})`);
+      const data: StatsResponse = await response.json();
+      setStats(data);
+    } catch (e: any) {
+      setError(e?.message ?? "오류가 발생했습니다.");
+      setStats(null);
     }
+  }
 
-    void loadStats();
+  // ✅ 1) 처음 + 2) 다른 페이지 갔다가 "/"로 돌아올 때마다 다시 로드
+  useEffect(() => {
+    if (pathname === "/") void loadStats();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
+  // ✅ 3) 탭으로 돌아오거나(포커스) 했을 때도 다시 로드
+  useEffect(() => {
+    const onFocus = () => void loadStats();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") void loadStats();
+    });
     return () => {
-      mounted = false;
+      window.removeEventListener("focus", onFocus);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const completed = stats?.completedChapters ?? 0;
@@ -50,13 +51,9 @@ export function HomeClient() {
 
   const completedByBook = useMemo(() => {
     const table = new Map<string, number>();
-
     for (const item of stats?.items ?? []) {
-      if (item.count > 0) {
-        table.set(item.book, (table.get(item.book) ?? 0) + 1);
-      }
+      if (item.count > 0) table.set(item.book, (table.get(item.book) ?? 0) + 1);
     }
-
     return table;
   }, [stats]);
 
@@ -77,17 +74,11 @@ export function HomeClient() {
             </span>
           </div>
           <div className="h-2.5 overflow-hidden rounded-full bg-secondary">
-            <div
-              className="h-full rounded-full bg-primary transition-all duration-500"
-              style={{ width: `${progressPercent}%` }}
-            />
+            <div className="h-full rounded-full bg-primary transition-all duration-500" style={{ width: `${progressPercent}%` }} />
           </div>
         </div>
 
         {error ? <p className="mt-3 text-sm text-red-600">{error}</p> : null}
-
-        {/* ✅ 디버그: stats 원문 표시 (오늘 밤만 보고 내일 지워도 됨) */}
-        
       </section>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2">
