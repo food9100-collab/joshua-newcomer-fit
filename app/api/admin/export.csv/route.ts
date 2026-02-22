@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { hasAdminSession } from "@/lib/admin-auth";
+import { isBookSlug, isValidChapter, type BookSlug } from "@/lib/books";
 import { getSupabaseAdminClient } from "@/lib/supabase-server";
-import { parseQueryBookAndChapter } from "@/lib/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,8 +22,29 @@ export async function GET(request: NextRequest) {
     }
 
     const searchParams = request.nextUrl.searchParams;
-    const book = searchParams.get("book");
-    const chapter = searchParams.get("chapter");
+    const bookParam = searchParams.get("book");
+    const chapterParam = searchParams.get("chapter");
+
+    let filterBook: BookSlug | null = null;
+    let filterChapter: number | null = null;
+
+    if (bookParam) {
+      if (!isBookSlug(bookParam)) {
+        return NextResponse.json({ error: "유효하지 않은 book 쿼리입니다." }, { status: 400 });
+      }
+      filterBook = bookParam;
+    }
+
+    if (chapterParam) {
+      if (!filterBook) {
+        return NextResponse.json({ error: "chapter 조회에는 book 쿼리가 필요합니다." }, { status: 400 });
+      }
+      const parsedChapter = Number.parseInt(chapterParam, 10);
+      if (!Number.isInteger(parsedChapter) || !isValidChapter(filterBook, parsedChapter)) {
+        return NextResponse.json({ error: "유효하지 않은 chapter 쿼리입니다." }, { status: 400 });
+      }
+      filterChapter = parsedChapter;
+    }
 
     const supabase = getSupabaseAdminClient();
     let query = supabase
@@ -31,13 +52,11 @@ export async function GET(request: NextRequest) {
       .select("created_at,book,chapter,group_name,order_name,person_name")
       .order("created_at", { ascending: false });
 
-    if (book || chapter) {
-      const parsed = parseQueryBookAndChapter(book, chapter);
-      if (!parsed.ok) {
-        return NextResponse.json({ error: parsed.error }, { status: 400 });
-      }
-
-      query = query.eq("book", parsed.book).eq("chapter", parsed.chapter);
+    if (filterBook) {
+      query = query.eq("book", filterBook);
+    }
+    if (filterChapter) {
+      query = query.eq("chapter", filterChapter);
     }
 
     const { data, error } = await query;
@@ -63,7 +82,7 @@ export async function GET(request: NextRequest) {
 
     const now = new Date();
     const dateSuffix = now.toISOString().slice(0, 10);
-    const fileSuffix = book && chapter ? `${book}-${chapter}` : "all";
+    const fileSuffix = filterBook && filterChapter ? `${filterBook}-${filterChapter}` : filterBook ? `${filterBook}-all` : "all";
     const filename = `readings-${fileSuffix}-${dateSuffix}.csv`;
 
     return new NextResponse(`\uFEFF${lines.join("\n")}`, {

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import type { BookSlug } from "@/lib/books";
+import { BOOKS, type BookSlug } from "@/lib/books";
 import type { PassageResponse } from "@/types/api";
 
 type AdminPassageEditorProps = {
@@ -13,13 +14,54 @@ type AdminPassageEditorProps = {
   chapter: number;
 };
 
+type AdjacentDirection = "prev" | "next";
+
+function getAdjacentTarget(
+  book: BookSlug,
+  chapter: number,
+  direction: AdjacentDirection
+): { book: BookSlug; chapter: number } | null {
+  const currentIndex = BOOKS.findIndex((item) => item.slug === book);
+  if (currentIndex < 0) {
+    return null;
+  }
+
+  const currentBook = BOOKS[currentIndex];
+
+  if (direction === "next") {
+    if (chapter < currentBook.chapters) {
+      return { book, chapter: chapter + 1 };
+    }
+
+    if (currentIndex < BOOKS.length - 1) {
+      return { book: BOOKS[currentIndex + 1].slug, chapter: 1 };
+    }
+
+    return null;
+  }
+
+  if (chapter > 1) {
+    return { book, chapter: chapter - 1 };
+  }
+
+  if (currentIndex > 0) {
+    const previousBook = BOOKS[currentIndex - 1];
+    return { book: previousBook.slug, chapter: previousBook.chapters };
+  }
+
+  return null;
+}
+
 export function AdminPassageEditor({ book, chapter }: AdminPassageEditorProps) {
+  const router = useRouter();
   const [content, setContent] = useState("");
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const previousTarget = useMemo(() => getAdjacentTarget(book, chapter, "prev"), [book, chapter]);
+  const nextTarget = useMemo(() => getAdjacentTarget(book, chapter, "next"), [book, chapter]);
 
   useEffect(() => {
     let mounted = true;
@@ -82,12 +124,27 @@ export function AdminPassageEditor({ book, chapter }: AdminPassageEditorProps) {
         setUpdatedAt(payload.updatedAt);
       }
 
-      setMessage("본문이 저장되었습니다.");
+      if (!nextTarget) {
+        setMessage("본문이 저장되었습니다. 마지막 장입니다.");
+        return;
+      }
+
+      router.push(`/admin/passage/${nextTarget.book}/${nextTarget.chapter}`);
+      router.refresh();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "오류가 발생했습니다.");
     } finally {
       setSaving(false);
     }
+  }
+
+  function goPreviousChapter() {
+    if (!previousTarget || saving) {
+      return;
+    }
+
+    router.push(`/admin/passage/${previousTarget.book}/${previousTarget.chapter}`);
+    router.refresh();
   }
 
   return (
@@ -111,9 +168,14 @@ export function AdminPassageEditor({ book, chapter }: AdminPassageEditorProps) {
                 <p className="text-sm text-muted-foreground">
                   마지막 수정: {updatedAt ? new Date(updatedAt).toLocaleString("ko-KR") : "기록 없음"}
                 </p>
-                <Button onClick={savePassage} disabled={saving}>
-                  {saving ? "저장 중..." : "저장"}
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button variant="outline" onClick={goPreviousChapter} disabled={saving || !previousTarget}>
+                    이전 장
+                  </Button>
+                  <Button onClick={savePassage} disabled={saving}>
+                    {saving ? "저장 중..." : "저장 후 다음 장"}
+                  </Button>
+                </div>
               </div>
             </>
           )}

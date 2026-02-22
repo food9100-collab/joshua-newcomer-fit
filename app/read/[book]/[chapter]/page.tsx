@@ -50,21 +50,31 @@ export default async function ReadPage({
 
   const mode = (process.env.BIBLE_MODE ?? "").toUpperCase();
   let passageContent = "";
+  let passageLoadError: string | null = null;
   if (mode === "ADMIN_TEXT") {
     try {
       const supabase = getSupabaseAdminClient();
       const { data, error } = await supabase
         .from("passages")
-        .select("content")
-        .eq("book", book)
+        .select("book,content")
         .eq("chapter", chapter)
-        .maybeSingle();
+        .in("book", [book, book.toUpperCase()]);
 
-      if (!error && data?.content) {
-        passageContent = String(data.content);
+      if (error) {
+        passageLoadError = `본문 조회 실패: ${error.message}`;
+      } else {
+        const rows = data ?? [];
+        const preferred =
+          rows.find((row) => row.book === book) ??
+          rows.find((row) => typeof row.content === "string" && row.content.trim()) ??
+          rows[0];
+
+        if (preferred?.content) {
+          passageContent = String(preferred.content);
+        }
       }
-    } catch {
-      passageContent = "";
+    } catch (e: any) {
+      passageLoadError = `본문 조회 실패: ${e?.message ?? "unknown"}`;
     }
   }
 
@@ -88,7 +98,11 @@ export default async function ReadPage({
       </h1>
 
       {mode === "ADMIN_TEXT" ? (
-        passageContent ? (
+        passageLoadError ? (
+          <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            {passageLoadError}
+          </div>
+        ) : passageContent ? (
           <article className="whitespace-pre-wrap leading-7 text-gray-900">
             {passageContent}
           </article>

@@ -24,6 +24,14 @@ function getNext(book: BookCode, chapter: number): { book: BookCode; chapter: nu
   return { book: nextBook, chapter: 1 };
 }
 
+function getPrev(book: BookCode, chapter: number): { book: BookCode; chapter: number } | null {
+  if (chapter > 1) return { book, chapter: chapter - 1 };
+  const idx = BOOK_ORDER.indexOf(book);
+  const prevBook = BOOK_ORDER[idx - 1];
+  if (!prevBook) return null;
+  return { book: prevBook, chapter: BOOK_CHAPTERS[prevBook] };
+}
+
 const LS_KEY = "relay_reader_profile_v1";
 
 export default function CertFormClient({ book, chapter }: { book: BookCode; chapter: number }) {
@@ -41,6 +49,7 @@ export default function CertFormClient({ book, chapter }: { book: BookCode; chap
   const [personName, setPersonName] = useState("");
 
   const next = useMemo(() => getNext(book, chapter), [book, chapter]);
+  const prev = useMemo(() => getPrev(book, chapter), [book, chapter]);
 
   // 1) 입력값 로컬 저장/복원 (페이지 이동해도 유지)
   useEffect(() => {
@@ -217,8 +226,16 @@ export default function CertFormClient({ book, chapter }: { book: BookCode; chap
           {loading ? "저장 중..." : "인증 제출"}
         </button>
 
-        {/* ✅ 저장 성공 후(or 이미 인증됨이면) 다음 장 버튼 표시 */}
-        {(okMsg || hasReadForThisPerson) && next ? (
+        {prev ? (
+          <Link
+            href={`/read/${prev.book}/${prev.chapter}`}
+            className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50"
+          >
+            ← 이전 장
+          </Link>
+        ) : null}
+
+        {next ? (
           <Link
             href={`/read/${next.book}/${next.chapter}`}
             className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50"
@@ -227,7 +244,7 @@ export default function CertFormClient({ book, chapter }: { book: BookCode; chap
           </Link>
         ) : null}
 
-        {(okMsg || hasReadForThisPerson) && !next ? (
+        {!next ? (
           <Link href="/" className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50">
             홈으로 →
           </Link>

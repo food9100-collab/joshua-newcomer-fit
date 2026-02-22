@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { hasAdminSession } from "@/lib/admin-auth";
-import { isBookSlug } from "@/lib/books";
+import { isBookSlug, isValidChapter, type BookSlug } from "@/lib/books";
 import { getSupabaseAdminClient } from "@/lib/supabase-server";
-import { parseQueryBookAndChapter } from "@/lib/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,20 +14,44 @@ export async function GET(request: NextRequest) {
     }
 
     const searchParams = request.nextUrl.searchParams;
-    const parsed = parseQueryBookAndChapter(searchParams.get("book"), searchParams.get("chapter"));
+    const bookParam = searchParams.get("book");
+    const chapterParam = searchParams.get("chapter");
 
-    if (!parsed.ok) {
-      return NextResponse.json({ error: parsed.error }, { status: 400 });
+    let filterBook: BookSlug | null = null;
+    let filterChapter: number | null = null;
+
+    if (bookParam) {
+      if (!isBookSlug(bookParam)) {
+        return NextResponse.json({ error: "유효하지 않은 book 쿼리입니다." }, { status: 400 });
+      }
+      filterBook = bookParam;
+    }
+
+    if (chapterParam) {
+      if (!filterBook) {
+        return NextResponse.json({ error: "chapter 조회에는 book 쿼리가 필요합니다." }, { status: 400 });
+      }
+      const parsedChapter = Number.parseInt(chapterParam, 10);
+      if (!Number.isInteger(parsedChapter) || !isValidChapter(filterBook, parsedChapter)) {
+        return NextResponse.json({ error: "유효하지 않은 chapter 쿼리입니다." }, { status: 400 });
+      }
+      filterChapter = parsedChapter;
     }
 
     const supabase = getSupabaseAdminClient();
-
-    const { data, error } = await supabase
+    let query = supabase
       .from("readings")
       .select("id,book,chapter,group_name,order_name,person_name,created_at")
-      .eq("book", parsed.book)
-      .eq("chapter", parsed.chapter)
       .order("created_at", { ascending: false });
+
+    if (filterBook) {
+      query = query.eq("book", filterBook);
+    }
+    if (filterChapter) {
+      query = query.eq("chapter", filterChapter);
+    }
+
+    const { data, error } = await query;
 
     if (error) {
       return NextResponse.json({ error: "기록 조회 중 DB 오류가 발생했습니다." }, { status: 500 });

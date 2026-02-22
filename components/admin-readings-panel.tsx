@@ -7,19 +7,45 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BOOKS, getAllChapters, type BookSlug } from "@/lib/books";
 import type { AdminReadingItem } from "@/types/api";
 
+type FilterBook = BookSlug | "all";
+type FilterChapter = number | "all";
+
 type AdminReadingsPanelProps = {
-  initialBook: BookSlug;
-  initialChapter: number;
+  initialBook: FilterBook;
+  initialChapter: FilterChapter;
 };
 
 export function AdminReadingsPanel({ initialBook, initialChapter }: AdminReadingsPanelProps) {
-  const [book, setBook] = useState<BookSlug>(initialBook);
-  const [chapter, setChapter] = useState<number>(initialChapter);
+  const [book, setBook] = useState<FilterBook>(initialBook);
+  const [chapter, setChapter] = useState<FilterChapter>(initialChapter);
   const [rows, setRows] = useState<AdminReadingItem[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  const chapterOptions = useMemo(() => getAllChapters(book), [book]);
+  const chapterOptions = useMemo(() => (book === "all" ? [] : getAllChapters(book)), [book]);
+
+  const queryString = useMemo(() => {
+    const params = new URLSearchParams();
+    if (book !== "all") {
+      params.set("book", book);
+      if (chapter !== "all") {
+        params.set("chapter", String(chapter));
+      }
+    }
+    const query = params.toString();
+    return query ? `?${query}` : "";
+  }, [book, chapter]);
+
+  const filterLabel = useMemo(() => {
+    if (book === "all") {
+      return "전체(117장)";
+    }
+    const bookName = BOOKS.find((item) => item.slug === book)?.nameKo ?? book;
+    if (chapter === "all") {
+      return `${bookName} 전체`;
+    }
+    return `${bookName} ${chapter}장`;
+  }, [book, chapter]);
 
   useEffect(() => {
     let mounted = true;
@@ -29,7 +55,7 @@ export function AdminReadingsPanel({ initialBook, initialChapter }: AdminReading
         setLoading(true);
         setError(null);
 
-        const response = await fetch(`/api/admin/readings?book=${book}&chapter=${chapter}`, { cache: "no-store" });
+        const response = await fetch(`/api/admin/readings${queryString}`, { cache: "no-store" });
 
         if (!response.ok) {
           const payload = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -57,26 +83,27 @@ export function AdminReadingsPanel({ initialBook, initialChapter }: AdminReading
     return () => {
       mounted = false;
     };
-  }, [book, chapter]);
+  }, [queryString]);
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>장별 인증 기록</CardTitle>
+        <CardTitle>인증 기록 조회</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm">
-            <span className="font-medium">책</span>
+            <span className="font-medium">범위(책)</span>
             <select
               value={book}
               onChange={(event) => {
-                const nextBook = event.target.value as BookSlug;
+                const nextBook = event.target.value as FilterBook;
                 setBook(nextBook);
-                setChapter(1);
+                setChapter("all");
               }}
               className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             >
+              <option value="all">전체(117장)</option>
               {BOOKS.map((item) => (
                 <option key={item.slug} value={item.slug}>
                   {item.nameKo}
@@ -88,10 +115,19 @@ export function AdminReadingsPanel({ initialBook, initialChapter }: AdminReading
           <label className="space-y-1 text-sm">
             <span className="font-medium">장</span>
             <select
-              value={chapter}
-              onChange={(event) => setChapter(Number(event.target.value))}
-              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={String(chapter)}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === "all") {
+                  setChapter("all");
+                  return;
+                }
+                setChapter(Number(value));
+              }}
+              disabled={book === "all"}
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
             >
+              <option value="all">전체</option>
               {chapterOptions.map((item) => (
                 <option key={item} value={item}>
                   {item}장
@@ -101,8 +137,10 @@ export function AdminReadingsPanel({ initialBook, initialChapter }: AdminReading
           </label>
         </div>
 
+        <p className="text-sm text-muted-foreground">현재 조회 범위: {filterLabel}</p>
+
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <Link href={`/api/admin/export.csv?book=${book}&chapter=${chapter}`} className="text-primary underline underline-offset-4">
+          <Link href={`/api/admin/export.csv${queryString}`} className="text-primary underline underline-offset-4">
             현재 조건 CSV 다운로드
           </Link>
           <Link href="/api/admin/export.csv" className="text-primary underline underline-offset-4">
@@ -118,10 +156,12 @@ export function AdminReadingsPanel({ initialBook, initialChapter }: AdminReading
             <p className="text-sm text-muted-foreground">기록이 없습니다.</p>
           ) : (
             <div className="overflow-x-auto rounded-md border border-border/70">
-              <table className="w-full min-w-[620px] text-left text-sm">
+              <table className="w-full min-w-[760px] text-left text-sm">
                 <thead className="bg-muted/70">
                   <tr>
                     <th className="px-3 py-2 font-medium">시간</th>
+                    <th className="px-3 py-2 font-medium">책</th>
+                    <th className="px-3 py-2 font-medium">장</th>
                     <th className="px-3 py-2 font-medium">다락방</th>
                     <th className="px-3 py-2 font-medium">소속순</th>
                     <th className="px-3 py-2 font-medium">이름</th>
@@ -131,6 +171,8 @@ export function AdminReadingsPanel({ initialBook, initialChapter }: AdminReading
                   {rows.map((row) => (
                     <tr key={row.id} className="border-t border-border/60">
                       <td className="px-3 py-2">{new Date(row.createdAt).toLocaleString("ko-KR")}</td>
+                      <td className="px-3 py-2">{BOOKS.find((item) => item.slug === row.book)?.nameKo ?? row.book}</td>
+                      <td className="px-3 py-2">{row.chapter}장</td>
                       <td className="px-3 py-2">{row.groupName}</td>
                       <td className="px-3 py-2">{row.orderName}</td>
                       <td className="px-3 py-2">{row.personName}</td>
