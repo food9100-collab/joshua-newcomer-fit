@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { getSupabaseAdminClient } from "@/lib/supabase-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,15 +24,15 @@ function bad(message: string, status = 400, extra?: any) {
 
 export async function POST(req: Request) {
   try {
-    const body = await req.json();
+    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
 
-    const book = body?.book;
+    const book = typeof body?.book === "string" ? body.book.toLowerCase().trim() : "";
     const chapter = Number(body?.chapter);
 
-    const group_name = String(body?.group_name ?? "").trim();
-    const order_name = String(body?.order_name ?? "").trim();
-    const person_name = String(body?.person_name ?? "").trim();
-    const confessed = Boolean(body?.confessed);
+    const group_name = typeof body?.group_name === "string" ? body.group_name.trim() : "";
+    const order_name = typeof body?.order_name === "string" ? body.order_name.trim() : "";
+    const person_name = typeof body?.person_name === "string" ? body.person_name.trim() : "";
+    const confessed = body?.confessed === true;
 
     if (!confessed) return bad("체크박스를 확인해 주세요.", 400);
     if (!isBookCode(book)) return bad("책 코드가 올바르지 않아요.", 400);
@@ -45,11 +45,7 @@ export async function POST(req: Request) {
       return bad("다락방/소속순/이름을 모두 입력해 주세요.", 400);
     }
 
-    const url = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!url || !key) return bad("서버 환경변수가 없습니다.", 500);
-
-    const supabase = createClient(url, key);
+    const supabase = getSupabaseAdminClient();
 
     // ✅ 중복이어도 OK (같은 사람/같은 장은 1번만)
     const { error } = await supabase

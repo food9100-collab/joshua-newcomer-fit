@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { BOOKS, TOTAL_CHAPTERS } from "@/lib/books";
@@ -13,37 +13,55 @@ export function HomeClient() {
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadStats() {
+  const loadStats = useCallback(async () => {
     try {
       setError(null);
       const response = await fetch(`/api/stats?t=${Date.now()}`, { cache: "no-store" });
-      if (!response.ok) throw new Error(`통계 정보를 불러오지 못했습니다. (HTTP ${response.status})`);
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(payload?.error ?? `통계 정보를 불러오지 못했습니다. (HTTP ${response.status})`);
+      }
       const data: StatsResponse = await response.json();
       setStats(data);
     } catch (e: any) {
       setError(e?.message ?? "오류가 발생했습니다.");
       setStats(null);
     }
-  }
+  }, []);
 
-  // ✅ 1) 처음 + 2) 다른 페이지 갔다가 "/"로 돌아올 때마다 다시 로드
   useEffect(() => {
-    if (pathname === "/") void loadStats();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname]);
+    if (pathname === "/") {
+      void loadStats();
+    }
+  }, [pathname, loadStats]);
 
-  // ✅ 3) 탭으로 돌아오거나(포커스) 했을 때도 다시 로드
   useEffect(() => {
     const onFocus = () => void loadStats();
+    const onPageShow = () => void loadStats();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "relay_stats_refresh_at") {
+        void loadStats();
+      }
+    };
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void loadStats();
+      }
+    };
+
     window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") void loadStats();
-    });
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("storage", onStorage);
+    document.addEventListener("visibilitychange", onVisible);
+
     return () => {
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("storage", onStorage);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loadStats]);
 
   const completed = stats?.completedChapters ?? 0;
   const total = stats?.totalChapters ?? TOTAL_CHAPTERS;

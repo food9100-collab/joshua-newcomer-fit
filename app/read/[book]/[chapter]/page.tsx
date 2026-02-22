@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createClient } from "@supabase/supabase-js";
 import CertFormClient from "./CertFormClient";
+import { getSupabaseAdminClient } from "@/lib/supabase-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -33,10 +33,6 @@ function safeInt(v: unknown) {
   return Number.isInteger(n) ? n : NaN;
 }
 
-function getServerSupabase() {
-  return createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
-}
-
 export default async function ReadPage({
   params,
 }: {
@@ -53,18 +49,23 @@ export default async function ReadPage({
   if (!Number.isInteger(chapter) || chapter < 1 || chapter > maxCh) notFound();
 
   const mode = (process.env.BIBLE_MODE ?? "").toUpperCase();
-  const supabase = getServerSupabase();
-
   let passageContent = "";
   if (mode === "ADMIN_TEXT") {
-    const { data, error } = await supabase
-      .from("passages")
-      .select("content")
-      .eq("book", book)
-      .eq("chapter", chapter)
-      .maybeSingle();
+    try {
+      const supabase = getSupabaseAdminClient();
+      const { data, error } = await supabase
+        .from("passages")
+        .select("content")
+        .eq("book", book)
+        .eq("chapter", chapter)
+        .maybeSingle();
 
-    if (!error && data?.content) passageContent = String(data.content);
+      if (!error && data?.content) {
+        passageContent = String(data.content);
+      }
+    } catch {
+      passageContent = "";
+    }
   }
 
   return (

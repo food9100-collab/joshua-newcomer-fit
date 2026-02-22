@@ -12,6 +12,9 @@ export function AdminNavPanel() {
   const router = useRouter();
   const [book, setBook] = useState<BookSlug>(BOOKS[0].slug);
   const [chapter, setChapter] = useState<number>(1);
+  const [resetting, setResetting] = useState(false);
+  const [resetMessage, setResetMessage] = useState<string | null>(null);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   const chapterOptions = useMemo(() => getAllChapters(book), [book]);
 
@@ -19,6 +22,55 @@ export function AdminNavPanel() {
     await fetch("/api/admin/logout", { method: "POST" });
     router.push("/admin/login");
     router.refresh();
+  }
+
+  async function resetReadings() {
+    const ok = window.confirm(
+      "정말로 모든 인증 기록(readings)을 초기화할까요?\n이 작업은 되돌릴 수 없습니다."
+    );
+    if (!ok) {
+      return;
+    }
+
+    setResetting(true);
+    setResetMessage(null);
+    setResetError(null);
+
+    try {
+      const response = await fetch("/api/admin/reset-readings", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ confirm: true })
+      });
+
+      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+
+      if (!response.ok) {
+        throw new Error(payload?.error ?? "초기화에 실패했습니다.");
+      }
+
+      try {
+        window.localStorage.setItem("relay_stats_refresh_at", String(Date.now()));
+      } catch {
+      }
+
+      const deletedCount =
+        payload && typeof payload === "object" && "deleted" in payload && typeof payload.deleted === "number"
+          ? payload.deleted
+          : null;
+
+      setResetMessage(
+        deletedCount === null
+          ? "모든 인증 기록이 초기화되었습니다."
+          : `모든 인증 기록이 초기화되었습니다. (삭제 ${deletedCount}건)`
+      );
+    } catch (resetRouteError) {
+      setResetError(resetRouteError instanceof Error ? resetRouteError.message : "오류가 발생했습니다.");
+    } finally {
+      setResetting(false);
+    }
   }
 
   return (
@@ -76,9 +128,17 @@ export function AdminNavPanel() {
           </Button>
         </div>
 
-        <Button variant="ghost" onClick={logout}>
-          로그아웃
-        </Button>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <Button variant="destructive" onClick={resetReadings} disabled={resetting}>
+            {resetting ? "초기화 중..." : "인증 기록 초기화"}
+          </Button>
+          <Button variant="ghost" onClick={logout}>
+            로그아웃
+          </Button>
+        </div>
+
+        {resetMessage ? <p className="text-sm text-primary">{resetMessage}</p> : null}
+        {resetError ? <p className="text-sm text-red-600">{resetError}</p> : null}
       </CardContent>
     </Card>
   );

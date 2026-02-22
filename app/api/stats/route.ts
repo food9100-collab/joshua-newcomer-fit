@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import type { BookSlug } from "@/lib/books";
+import { getSupabaseAdminClient } from "@/lib/supabase-server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 const BOOK_CHAPTERS: Record<BookSlug, number> = {
   mat: 28,
@@ -19,13 +20,7 @@ function isBookSlug(v: unknown): v is BookSlug {
 
 export async function GET() {
   try {
-    const url = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!url || !key) {
-      return NextResponse.json({ error: "Missing SUPABASE env vars" }, { status: 500 });
-    }
-
-    const supabase = createClient(url, key);
+    const supabase = getSupabaseAdminClient();
 
     // ✅ 핵심: chapter_stats가 아니라 readings를 읽어서 "항상" 최신 집계
     const { data: rows, error } = await supabase.from("readings").select("book, chapter");
@@ -59,7 +54,16 @@ export async function GET() {
     const completedChapters = items.reduce((acc, it) => acc + (it.count > 0 ? 1 : 0), 0);
     const totalChapters = items.length;
 
-    return NextResponse.json({ items, completedChapters, totalChapters });
+    return NextResponse.json(
+      { items, completedChapters, totalChapters },
+      {
+        headers: {
+          "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
+          Pragma: "no-cache",
+          Expires: "0"
+        }
+      }
+    );
   } catch (e: any) {
     return NextResponse.json({ error: e?.message ?? "unknown" }, { status: 500 });
   }

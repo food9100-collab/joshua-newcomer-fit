@@ -15,6 +15,13 @@ as $$
   end;
 $$;
 
+create table if not exists public.passages (
+  book text not null,
+  chapter integer not null,
+  content text,
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.readings (
   id uuid primary key default gen_random_uuid(),
   book text not null,
@@ -25,68 +32,39 @@ create table if not exists public.readings (
   created_at timestamptz not null default now()
 );
 
-create index if not exists idx_readings_book_chapter on public.readings (book, chapter);
-create index if not exists idx_readings_created_at on public.readings (created_at desc);
-create index if not exists idx_readings_book_chapter_created_at on public.readings (book, chapter, created_at desc);
+alter table public.passages
+  alter column updated_at set default now(),
+  alter column content drop not null;
+
+alter table public.passages
+  drop constraint if exists passages_book_chapter_valid,
+  add constraint passages_book_chapter_valid check (public.is_valid_book_chapter(book, chapter));
 
 alter table public.readings
   drop constraint if exists readings_book_chapter_valid,
   add constraint readings_book_chapter_valid check (public.is_valid_book_chapter(book, chapter)),
   drop constraint if exists readings_group_name_len,
-  add constraint readings_group_name_len check (char_length(btrim(group_name)) between 1 and 40),
+  add constraint readings_group_name_len check (char_length(btrim(group_name)) between 1 and 80),
   drop constraint if exists readings_order_name_len,
-  add constraint readings_order_name_len check (char_length(btrim(order_name)) between 1 and 40),
+  add constraint readings_order_name_len check (char_length(btrim(order_name)) between 1 and 80),
   drop constraint if exists readings_person_name_len,
-  add constraint readings_person_name_len check (char_length(btrim(person_name)) between 1 and 40);
+  add constraint readings_person_name_len check (char_length(btrim(person_name)) between 1 and 80);
 
-create table if not exists public.chapter_stats (
-  book text not null,
-  chapter integer not null,
-  count integer not null default 0,
-  updated_at timestamptz not null default now(),
-  primary key (book, chapter)
-);
+create unique index if not exists idx_passages_book_chapter_unique
+  on public.passages (book, chapter);
 
-alter table public.chapter_stats
-  drop constraint if exists chapter_stats_book_chapter_valid,
-  add constraint chapter_stats_book_chapter_valid check (public.is_valid_book_chapter(book, chapter)),
-  drop constraint if exists chapter_stats_count_nonnegative,
-  add constraint chapter_stats_count_nonnegative check (count >= 0);
+create unique index if not exists idx_readings_dedup_unique
+  on public.readings (book, chapter, group_name, order_name, person_name);
 
-create table if not exists public.passages (
-  book text not null,
-  chapter integer not null,
-  content text not null,
-  updated_at timestamptz not null default now(),
-  primary key (book, chapter)
-);
+create index if not exists idx_readings_book_chapter
+  on public.readings (book, chapter);
 
-alter table public.passages
-  drop constraint if exists passages_book_chapter_valid,
-  add constraint passages_book_chapter_valid check (public.is_valid_book_chapter(book, chapter)),
-  drop constraint if exists passages_content_len,
-  add constraint passages_content_len check (char_length(btrim(content)) between 1 and 200000);
-
-create or replace function public.increment_chapter_stats()
-returns trigger
-language plpgsql
-security definer
-as $$
-begin
-  insert into public.chapter_stats (book, chapter, count, updated_at)
-  values (new.book, new.chapter, 1, now())
-  on conflict (book, chapter)
-  do update set
-    count = public.chapter_stats.count + 1,
-    updated_at = now();
-
-  return new;
-end;
-$$;
+create index if not exists idx_readings_created_at
+  on public.readings (created_at desc);
 
 drop trigger if exists trg_readings_increment_stats on public.readings;
+drop function if exists public.increment_chapter_stats();
+drop table if exists public.chapter_stats;
 
-create trigger trg_readings_increment_stats
-after insert on public.readings
-for each row
-execute function public.increment_chapter_stats();
+alter table public.passages disable row level security;
+alter table public.readings disable row level security;
