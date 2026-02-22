@@ -8,6 +8,8 @@ export const dynamic = "force-dynamic";
 
 type BookCode = "mat" | "mrk" | "luk" | "jhn" | "act";
 
+const BOOK_ORDER: BookCode[] = ["mat", "mrk", "luk", "jhn", "act"];
+
 const BOOK_LABEL: Record<BookCode, string> = {
   mat: "마태복음",
   mrk: "마가복음",
@@ -33,6 +35,23 @@ function safeInt(v: unknown) {
   return Number.isInteger(n) ? n : NaN;
 }
 
+function getNext(book: BookCode, chapter: number): { book: BookCode; chapter: number } | null {
+  const max = BOOK_CHAPTERS[book];
+  if (chapter < max) return { book, chapter: chapter + 1 };
+  const idx = BOOK_ORDER.indexOf(book);
+  const nextBook = BOOK_ORDER[idx + 1];
+  if (!nextBook) return null;
+  return { book: nextBook, chapter: 1 };
+}
+
+function getPrev(book: BookCode, chapter: number): { book: BookCode; chapter: number } | null {
+  if (chapter > 1) return { book, chapter: chapter - 1 };
+  const idx = BOOK_ORDER.indexOf(book);
+  const prevBook = BOOK_ORDER[idx - 1];
+  if (!prevBook) return null;
+  return { book: prevBook, chapter: BOOK_CHAPTERS[prevBook] };
+}
+
 export default async function ReadPage({
   params,
 }: {
@@ -49,6 +68,8 @@ export default async function ReadPage({
   if (!Number.isInteger(chapter) || chapter < 1 || chapter > maxCh) notFound();
 
   const mode = (process.env.BIBLE_MODE ?? "").toUpperCase();
+  const prev = getPrev(book, chapter);
+  const next = getNext(book, chapter);
   let passageContent = "";
   let passageLoadError: string | null = null;
   if (mode === "ADMIN_TEXT") {
@@ -57,19 +78,18 @@ export default async function ReadPage({
       const { data, error } = await supabase
         .from("passages")
         .select("book,content")
-        .eq("chapter", chapter)
-        .in("book", [book, book.toUpperCase()]);
+        .eq("chapter", chapter);
 
       if (error) {
         passageLoadError = `본문 조회 실패: ${error.message}`;
       } else {
         const rows = data ?? [];
+        const normalize = (value: unknown) => (typeof value === "string" ? value.trim().toLowerCase() : "");
         const preferred =
-          rows.find((row) => row.book === book) ??
-          rows.find((row) => typeof row.content === "string" && row.content.trim()) ??
-          rows[0];
+          rows.find((row) => normalize(row.book) === book) ??
+          rows.find((row) => normalize(row.book).startsWith(book));
 
-        if (preferred?.content) {
+        if (typeof preferred?.content === "string" && preferred.content.trim()) {
           passageContent = String(preferred.content);
         }
       }
@@ -97,6 +117,23 @@ export default async function ReadPage({
         {BOOK_LABEL[book]} {chapter}장
       </h1>
 
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        {prev ? (
+          <Link href={`/read/${prev.book}/${prev.chapter}`} className="rounded-md border px-3 py-2 text-sm hover:bg-gray-50">
+            ← 이전 장
+          </Link>
+        ) : null}
+        {next ? (
+          <Link href={`/read/${next.book}/${next.chapter}`} className="rounded-md border px-3 py-2 text-sm hover:bg-gray-50">
+            다음 장 →
+          </Link>
+        ) : (
+          <Link href="/" className="rounded-md border px-3 py-2 text-sm hover:bg-gray-50">
+            홈으로 →
+          </Link>
+        )}
+      </div>
+
       {mode === "ADMIN_TEXT" ? (
         passageLoadError ? (
           <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
@@ -109,6 +146,11 @@ export default async function ReadPage({
         ) : (
           <div className="rounded-md border bg-yellow-50 px-4 py-3 text-sm text-yellow-900">
             아직 이 장의 본문이 입력되지 않았어요. (관리자 페이지에서 본문을 입력해 주세요)
+            <div className="mt-2">
+              <Link href={`/admin/passage/${book}/${chapter}`} className="underline underline-offset-4">
+                이 장 본문 입력하러 가기
+              </Link>
+            </div>
           </div>
         )
       ) : (

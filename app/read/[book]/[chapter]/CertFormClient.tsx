@@ -1,36 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type BookCode = "mat" | "mrk" | "luk" | "jhn" | "act";
-
-const BOOK_CHAPTERS: Record<BookCode, number> = {
-  mat: 28,
-  mrk: 16,
-  luk: 24,
-  jhn: 21,
-  act: 28,
-};
-
-const BOOK_ORDER: BookCode[] = ["mat", "mrk", "luk", "jhn", "act"];
-
-function getNext(book: BookCode, chapter: number): { book: BookCode; chapter: number } | null {
-  const max = BOOK_CHAPTERS[book];
-  if (chapter < max) return { book, chapter: chapter + 1 };
-  const idx = BOOK_ORDER.indexOf(book);
-  const nextBook = BOOK_ORDER[idx + 1];
-  if (!nextBook) return null;
-  return { book: nextBook, chapter: 1 };
-}
-
-function getPrev(book: BookCode, chapter: number): { book: BookCode; chapter: number } | null {
-  if (chapter > 1) return { book, chapter: chapter - 1 };
-  const idx = BOOK_ORDER.indexOf(book);
-  const prevBook = BOOK_ORDER[idx - 1];
-  if (!prevBook) return null;
-  return { book: prevBook, chapter: BOOK_CHAPTERS[prevBook] };
-}
 
 const LS_KEY = "relay_reader_profile_v1";
 
@@ -47,9 +19,6 @@ export default function CertFormClient({ book, chapter }: { book: BookCode; chap
   const [groupName, setGroupName] = useState("");
   const [orderName, setOrderName] = useState("");
   const [personName, setPersonName] = useState("");
-
-  const next = useMemo(() => getNext(book, chapter), [book, chapter]);
-  const prev = useMemo(() => getPrev(book, chapter), [book, chapter]);
 
   // 1) 입력값 로컬 저장/복원 (페이지 이동해도 유지)
   useEffect(() => {
@@ -226,29 +195,6 @@ export default function CertFormClient({ book, chapter }: { book: BookCode; chap
           {loading ? "저장 중..." : "인증 제출"}
         </button>
 
-        {prev ? (
-          <Link
-            href={`/read/${prev.book}/${prev.chapter}`}
-            className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50"
-          >
-            ← 이전 장
-          </Link>
-        ) : null}
-
-        {next ? (
-          <Link
-            href={`/read/${next.book}/${next.chapter}`}
-            className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50"
-          >
-            다음 장 →
-          </Link>
-        ) : null}
-
-        {!next ? (
-          <Link href="/" className="rounded-2xl border px-6 py-4 text-lg font-semibold hover:bg-gray-50">
-            홈으로 →
-          </Link>
-        ) : null}
       </div>
 
       {error ? <div className="mt-4 text-lg font-semibold text-red-600">{error}</div> : null}
