@@ -7,6 +7,30 @@ import { getSupabaseAdminClient } from "@/lib/supabase-server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+function normalizeBookCode(value: unknown): BookSlug | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const normalized = value.trim().toLowerCase();
+  if (isBookSlug(normalized)) {
+    return normalized;
+  }
+
+  if (normalized.startsWith("mat") || normalized.startsWith("matt")) return "mat";
+  if (normalized.startsWith("mrk") || normalized.startsWith("mark")) return "mrk";
+  if (normalized.startsWith("luk") || normalized.startsWith("luke")) return "luk";
+  if (normalized.startsWith("jhn") || normalized.startsWith("joh")) return "jhn";
+  if (normalized.startsWith("act")) return "act";
+  if (normalized.includes("마태")) return "mat";
+  if (normalized.includes("마가")) return "mrk";
+  if (normalized.includes("누가")) return "luk";
+  if (normalized.includes("요한")) return "jhn";
+  if (normalized.includes("사도")) return "act";
+
+  return null;
+}
+
 export async function GET(request: NextRequest) {
   try {
     if (!hasAdminSession(request)) {
@@ -44,9 +68,8 @@ export async function GET(request: NextRequest) {
       .select("id,book,chapter,group_name,order_name,person_name,created_at")
       .order("created_at", { ascending: false });
 
-    if (filterBook) {
-      query = query.eq("book", filterBook);
-    }
+    // 책 코드는 과거 데이터 형식 편차(대문자/공백/영문이름 등)가 있을 수 있어
+    // DB에서 엄격 필터하지 않고 애플리케이션에서 정규화 후 필터한다.
     if (filterChapter) {
       query = query.eq("chapter", filterChapter);
     }
@@ -58,17 +81,36 @@ export async function GET(request: NextRequest) {
     }
 
     const items = (data ?? [])
-      .filter((row): row is { id: string; book: string; chapter: number; group_name: string; order_name: string; person_name: string; created_at: string } =>
-        isBookSlug(row.book)
-      )
+      .map((row) => {
+        const normalizedBook = normalizeBookCode(row.book);
+        return {
+          id: String(row.id),
+          rawBook: typeof row.book === "string" ? row.book : "",
+          normalizedBook,
+          chapter: Number(row.chapter),
+          groupName: String(row.group_name ?? ""),
+          orderName: String(row.order_name ?? ""),
+          personName: String(row.person_name ?? ""),
+          createdAt: String(row.created_at ?? "")
+        };
+      })
+      .filter((row) => {
+        if (!Number.isInteger(row.chapter) || row.chapter < 1) {
+          return false;
+        }
+        if (filterBook && row.normalizedBook !== filterBook) {
+          return false;
+        }
+        return true;
+      })
       .map((row) => ({
         id: row.id,
-        book: row.book,
+        book: row.normalizedBook ?? row.rawBook,
         chapter: row.chapter,
-        groupName: row.group_name,
-        orderName: row.order_name,
-        personName: row.person_name,
-        createdAt: row.created_at
+        groupName: row.groupName,
+        orderName: row.orderName,
+        personName: row.personName,
+        createdAt: row.createdAt
       }));
 
     return NextResponse.json({ items });

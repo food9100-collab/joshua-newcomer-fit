@@ -14,7 +14,7 @@ export type StatsResponse = {
 
 export type AdminReadingItem = {
   id: string;
-  book: BookSlug;
+  book: string;
   chapter: number;
   groupName: string;
   orderName: string;

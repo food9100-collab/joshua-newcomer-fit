@@ -55,7 +55,10 @@ export function AdminReadingsPanel({ initialBook, initialChapter }: AdminReading
         setLoading(true);
         setError(null);
 
-        const response = await fetch(`/api/admin/readings${queryString}`, { cache: "no-store" });
+        const response = await fetch(`/api/admin/readings${queryString}`, {
+          cache: "no-store",
+          credentials: "include"
+        });
 
         if (!response.ok) {
           const payload = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -153,7 +156,12 @@ export function AdminReadingsPanel({ initialBook, initialChapter }: AdminReading
 
         {!loading && !error ? (
           rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">기록이 없습니다.</p>
+            <p className="text-sm text-muted-foreground">
+              기록이 없습니다.
+              {book !== "all" || chapter !== "all"
+                ? " (필터를 전체(117장)로 바꾸고 다시 확인해 보세요.)"
+                : ""}
+            </p>
           ) : (
             <div className="overflow-x-auto rounded-md border border-border/70">
               <table className="w-full min-w-[760px] text-left text-sm">
@@ -171,7 +179,9 @@ export function AdminReadingsPanel({ initialBook, initialChapter }: AdminReading
                   {rows.map((row) => (
                     <tr key={row.id} className="border-t border-border/60">
                       <td className="px-3 py-2">{new Date(row.createdAt).toLocaleString("ko-KR")}</td>
-                      <td className="px-3 py-2">{BOOKS.find((item) => item.slug === row.book)?.nameKo ?? row.book}</td>
+                      <td className="px-3 py-2">
+                        {BOOKS.find((item) => item.slug === row.book.toLowerCase())?.nameKo ?? row.book}
+                      </td>
                       <td className="px-3 py-2">{row.chapter}장</td>
                       <td className="px-3 py-2">{row.groupName}</td>
                       <td className="px-3 py-2">{row.orderName}</td>

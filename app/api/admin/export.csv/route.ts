@@ -7,6 +7,21 @@ import { getSupabaseAdminClient } from "@/lib/supabase-server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+function normalizeBookCode(value: unknown): BookSlug | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const normalized = value.trim().toLowerCase();
+  if (isBookSlug(normalized)) return normalized;
+  if (normalized.startsWith("mat") || normalized.startsWith("matt") || normalized.includes("마태")) return "mat";
+  if (normalized.startsWith("mrk") || normalized.startsWith("mark") || normalized.includes("마가")) return "mrk";
+  if (normalized.startsWith("luk") || normalized.startsWith("luke") || normalized.includes("누가")) return "luk";
+  if (normalized.startsWith("jhn") || normalized.startsWith("joh") || normalized.includes("요한")) return "jhn";
+  if (normalized.startsWith("act") || normalized.includes("사도")) return "act";
+  return null;
+}
+
 function csvEscape(value: unknown): string {
   const source = String(value ?? "");
   if (/[",\n]/.test(source)) {
@@ -52,9 +67,7 @@ export async function GET(request: NextRequest) {
       .select("created_at,book,chapter,group_name,order_name,person_name")
       .order("created_at", { ascending: false });
 
-    if (filterBook) {
-      query = query.eq("book", filterBook);
-    }
+    // 과거 데이터의 book 값 편차를 고려해 책 필터는 애플리케이션 레벨에서 정규화 후 적용
     if (filterChapter) {
       query = query.eq("chapter", filterChapter);
     }
@@ -67,7 +80,12 @@ export async function GET(request: NextRequest) {
 
     const lines = ["created_at,book,chapter,group_name,order_name,person_name"];
 
-    for (const row of data ?? []) {
+    const filteredRows = (data ?? []).filter((row) => {
+      if (!filterBook) return true;
+      return normalizeBookCode(row.book) === filterBook;
+    });
+
+    for (const row of filteredRows) {
       lines.push(
         [
           csvEscape(row.created_at),
